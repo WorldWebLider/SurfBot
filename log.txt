@@ -1,0 +1,103 @@
+--------- beginning of main
+12-25 20:49:22.800  5770  6027 W SurfBot : npu
+12-25 20:49:22.800  5770  6027 W SurfBot : ai.onnxruntime.OrtException: Error code - ORT_INVALID_ARGUMENT - message: QNN execution provider is not supported in this build. 
+12-25 20:49:22.800  5770  6027 W SurfBot : 	at ai.onnxruntime.OrtSession$SessionOptions.addExecutionProvider(Native Method)
+12-25 20:49:22.800  5770  6027 W SurfBot : 	at ai.onnxruntime.OrtSession$SessionOptions.addExecutionProvider(OrtSession.java:1329)
+12-25 20:49:22.800  5770  6027 W SurfBot : 	at ai.onnxruntime.OrtSession$SessionOptions.addQnn(OrtSession.java:1358)
+12-25 20:49:22.800  5770  6027 W SurfBot : 	at uz.nurbek.surfbot.Eye.load(Eye.kt:50)
+12-25 20:49:22.800  5770  6027 W SurfBot : 	at uz.nurbek.surfbot.BotService.onStartCommand$lambda$2(BotService.kt:126)
+12-25 20:49:22.800  5770  6027 W SurfBot : 	at uz.nurbek.surfbot.BotService$$ExternalSyntheticLambda20.run(D8$$SyntheticClass:0)
+12-25 20:49:22.800  5770  6027 W SurfBot : 	at java.lang.Thread.run(Thread.java:1012)
+12-25 20:49:22.800  5770  6027 I SurfBot : ko'z: CPU 25.011072 ms; NPU ishlamadi: Error code - ORT_INVALID_ARGUMENT - message: QNN execution provider is not suppo
+12-25 20:49:23.744  5770  5770 I SurfBot : ekran 2340x1080, strim 1560x720, video true, ovoz true (InternalAudioSource)
+12-25 20:49:23.749  5770  5770 I SurfBot : rasm turi: 2
+12-25 20:49:24.501  5770  6026 I SurfBot : kadr 1, faol false, oldinda uz.nurbek.nbplays
+12-25 20:49:25.524  6090  6090 I SOXTA   : ekran 2340x1080
+12-25 20:49:25.796  6090  6090 W SOXTA   : video yo'q
+12-25 20:49:26.092  6090  6090 I SOXTA   : ekran 2340x1080
+12-25 20:49:27.128  5770  6027 I python.stdout: SINOV miya 4.5.1 1.26.2
+12-25 20:49:44.468  5770  6026 I SurfBot : o'yin joyi: 0 + 974 / 975
+12-25 20:49:44.540  5770  6026 I python.stdout: SINOV amal ong 128.865
+12-25 20:49:44.637  6090  6090 I SOXTA   : ong 33 ms, video null
+12-25 20:49:45.987  5770  6026 I python.stdout: SINOV amal sakrash 130.381
+12-25 20:49:46.052  6090  6090 I SOXTA   : sakrash 36 ms, video null
+12-25 20:49:47.495  5770  6026 I python.stdout: SINOV amal sirpanish 131.907
+12-25 20:49:47.541  6090  6090 I SOXTA   : sirpanish 36 ms, video null
+12-25 20:49:49.042  5770  6026 I python.stdout: SINOV amal teg;640;360;x 133.472
+12-25 20:49:49.138  6090  6090 I SOXTA   : tegish 64 ms, video null
+12-25 20:49:50.301  5770  6026 I python.stdout: SINOV (974, 450) kadr 100 fps 17.2 sarf ms 35.0 rasm ms 0.71 ramka 1 [1.0, 0.8999999761581421, 362.5, 185.0, 437.5, 285.0] rang [120, 60, 40] [120, 60, 40]
+12-25 20:49:50.611  5770  6026 I python.stdout: SINOV amal chap 135.011
+12-25 20:49:50.672  6090  6090 I SOXTA   : chap 31 ms, video null
+12-25 20:49:52.120  5770  6026 I python.stdout: SINOV amal ong 136.521
+12-25 20:49:52.219  6090  6090 I SOXTA   : ong 29 ms, video null
+12-25 20:49:53.643  5770  6026 I python.stdout: SINOV amal sakrash 138.051
+12-25 20:49:53.704  6090  6090 I SOXTA   : sakrash 28 ms, video null
+12-25 20:49:55.166  5770  6026 I python.stdout: SINOV amal sirpanish 139.592
+12-25 20:49:55.284  6090  6090 I SOXTA   : sirpanish 37 ms, video null
+12-25 20:49:56.015  5770  6026 I python.stdout: SINOV (974, 450) kadr 200 fps 17.3 sarf ms 25.1 rasm ms 0.37 ramka 1 [1.0, 0.8999999761581421, 362.5, 185.0, 437.5, 285.0] rang [120, 60, 40] [120, 60, 40]
+12-25 20:49:56.694  5770  6026 I python.stdout: SINOV amal teg;640;360;x 141.096
+12-25 20:49:56.768  6090  6090 I SOXTA   : tegish 43 ms, video null
+12-25 20:49:58.206  5770  6026 I python.stdout: SINOV amal chap 142.627
+12-25 20:49:58.283  6090  6090 I SOXTA   : chap 38 ms, video null
+12-25 20:49:59.736  5770  6026 I python.stdout: SINOV amal ong 144.149
+12-25 20:49:59.875  6090  6090 I SOXTA   : ong 33 ms, video null
+12-25 20:50:01.365  5770  6026 I python.stdout: SINOV amal sakrash 145.689
+12-25 20:50:01.410  6090  6090 I SOXTA   : sakrash 31 ms, video null
+12-25 20:50:02.409  5770  6026 I SurfBot : kadr 601, faol true, oldinda com.kiloo.subwaysurf
+12-25 20:50:02.864  5770  6026 I python.stdout: SINOV amal sirpanish 147.211
+12-25 20:50:02.922  6090  6090 I SOXTA   : sirpanish 32 ms, video null
+12-25 20:50:04.003  5770  6026 I python.stdout: SINOV (974, 450) kadr 300 fps 15.4 sarf ms 32.6 rasm ms 0.87 ramka 1 [1.0, 0.8999999761581421, 362.5, 185.0, 437.5, 285.0] rang [40, 60, 120] [40, 60, 120]
+12-25 20:50:04.323  5770  6026 I python.stdout: SINOV amal teg;640;360;x 148.729
+12-25 20:50:04.385  6090  6090 I SOXTA   : tegish 40 ms, video null
+12-25 20:50:05.890  5770  6026 I python.stdout: SINOV amal chap 150.266
+12-25 20:50:05.958  6090  6090 I SOXTA   : chap 31 ms, video null
+12-25 20:50:07.495  5770  6026 I python.stdout: SINOV amal ong 151.887
+12-25 20:50:07.565  6090  6090 I SOXTA   : ong 37 ms, video null
+12-25 20:50:08.996  5770  6026 I python.stdout: SINOV amal sakrash 153.403
+12-25 20:50:09.076  6090  6090 I SOXTA   : sakrash 37 ms, video null
+12-25 20:50:10.711  5770  6026 I python.stdout: SINOV amal sirpanish 155.087
+12-25 20:50:10.759  6090  6090 I SOXTA   : sirpanish 39 ms, video null
+12-25 20:50:12.247  5770  6026 I python.stdout: SINOV amal teg;640;360;x 156.637
+12-25 20:50:12.372  6090  6090 I SOXTA   : tegish 62 ms, video null
+12-25 20:50:13.805  5770  6026 I python.stdout: SINOV amal chap 158.209
+12-25 20:50:14.428  5770  5770 I SurfBot : SINOV strim: true null
+12-25 20:50:18.351  6090  6090 I SOXTA   : ekran 2340x1080
+12-25 20:50:18.434  6090  6090 W SOXTA   : video yo'q
+12-25 20:50:18.479  6090  6090 I SOXTA   : ekran 2340x1080
+12-25 20:50:18.684  5770  6026 I python.stdout: SINOV amal ong 163.054
+12-25 20:50:18.786  6090  6090 I SOXTA   : ong 29 ms, video null
+12-25 20:50:20.168  5770  6026 I python.stdout: SINOV (974, 450) kadr 400 fps 11.2 sarf ms 47.3 rasm ms 1.30 ramka 1 [1.0, 0.8999999761581421, 362.5, 185.0, 437.5, 285.0] rang [40, 60, 120] [40, 60, 120]
+12-25 20:50:20.170  5770  6026 I python.stdout: SINOV amal sakrash 164.557
+12-25 20:50:20.270  6090  6090 I SOXTA   : sakrash 39 ms, video null
+12-25 20:50:21.861  5770  6026 I python.stdout: SINOV amal sirpanish 166.209
+12-25 20:50:21.928  6090  6090 I SOXTA   : sirpanish 31 ms, video null
+12-25 20:50:23.362  5770  6026 I python.stdout: SINOV amal teg;640;360;x 167.725
+12-25 20:50:23.491  6090  6090 I SOXTA   : tegish 63 ms, video null
+12-25 20:50:24.958  5770  6026 I python.stdout: SINOV amal chap 169.337
+12-25 20:50:25.059  6090  6090 I SOXTA   : chap 32 ms, video null
+12-25 20:50:26.609  5770  6026 I python.stdout: SINOV amal ong 170.989
+12-25 20:50:26.662  6090  6090 I SOXTA   : ong 33 ms, video null
+12-25 20:50:28.143  5770  6026 I python.stdout: SINOV amal sakrash 172.514
+12-25 20:50:28.229  6090  6090 I SOXTA   : sakrash 35 ms, video null
+12-25 20:50:29.925  5770  6026 I python.stdout: SINOV amal sirpanish 174.310
+12-25 20:50:30.020  6090  6090 I SOXTA   : sirpanish 29 ms, video null
+12-25 20:50:31.453  5770  6026 I python.stdout: SINOV amal teg;640;360;x 175.864
+12-25 20:50:31.532  6090  6090 I SOXTA   : tegish 56 ms, video null
+12-25 20:50:33.063  5770  6026 I python.stdout: SINOV amal chap 177.429
+12-25 20:50:33.160  6090  6090 I SOXTA   : chap 28 ms, video null
+12-25 20:50:34.888  5770  6026 I python.stdout: SINOV amal ong 179.136
+12-25 20:50:34.952  6090  6090 I SOXTA   : ong 38 ms, video null
+12-25 20:50:36.606  5770  6026 I python.stdout: SINOV amal sakrash 181.026
+12-25 20:50:36.798  6090  6090 I SOXTA   : sakrash 32 ms, video null
+12-25 20:50:38.177  5770  6026 I python.stdout: SINOV amal sirpanish 182.544
+12-25 20:50:38.257  6090  6090 I SOXTA   : sirpanish 34 ms, video null
+12-25 20:50:39.821  5770  6026 I python.stdout: SINOV amal teg;640;360;x 184.176
+12-25 20:50:39.917  6090  6090 I SOXTA   : tegish 70 ms, video null
+12-25 20:50:40.351  5770  6026 I python.stdout: SINOV (974, 450) kadr 500 fps 9.0 sarf ms 45.7 rasm ms 1.27 ramka 1 [1.0, 0.8999999761581421, 362.5, 185.0, 437.5, 285.0] rang [120, 60, 40] [120, 60, 40]
+12-25 20:50:41.480  5770  6026 I python.stdout: SINOV amal chap 185.871
+12-25 20:50:41.597  6090  6090 I SOXTA   : chap 39 ms, video null
+12-25 20:50:43.269  5770  6026 I python.stdout: SINOV amal ong 187.602
+12-25 20:50:43.364  6090  6090 I SOXTA   : ong 32 ms, video null
+12-25 20:50:44.758  5770  6026 I python.stdout: SINOV amal sakrash 189.175
+12-25 20:50:44.886  6090  6090 I SOXTA   : sakrash 32 ms, video null
+12-25 20:50:45.096  5770  5770 I SurfBot : SINOV jonli: [false, false]
