@@ -89,7 +89,7 @@ class MainActivity : Activity() {
         se.addView(bt); showBoards()
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }.also { se.addView(it) }
         for ((t, d) in listOf("−5" to -5, "+5" to 5)) row.addView(chip(t) { cfg.boards = (cfg.boards + d).coerceIn(0, 50); showBoards() })
-        se.addView(text("Bot hech narsa sotib olmaydi, kalit sarflamaydi va reklama tugmasini bosmaydi. O'yinda skeytingiz kam qolgan bo'lsa, 0 qiling.", 12f, dim))
+        se.addView(text("O'yindagi skeytlaringiz sonidan 5 ta kam qilib qo'ying: masalan 25 ta bo'lsa, 20. Shunda tugab qolmaydi. Bot hech narsa sotib olmaydi, kalit sarflamaydi va reklama tugmasini bosmaydi.", 12f, dim))
 
         setContentView(ScrollView(this).apply { setBackgroundColor(bg); isFillViewport = true; addView(root) })
         val ask = mutableListOf(android.Manifest.permission.RECORD_AUDIO)
@@ -127,6 +127,8 @@ class MainActivity : Activity() {
     }.also { to.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+    override fun onNewIntent(i: Intent?) { super.onNewIntent(i); Sinov.intent(cfg, i) }
 
     private val ui = Handler(Looper.getMainLooper())
     private val tick = object : Runnable { override fun run() { refresh(); ui.postDelayed(this, 1000) } }

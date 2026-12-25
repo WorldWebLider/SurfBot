@@ -19,7 +19,7 @@ class Settings(ctx: Context) {
 
     /** How many hoverboards the bot may use per session (0 = never). */
     var boards: Int
-        get() = p.getInt("boards", 10); set(v) { p.edit().putInt("boards", v).apply() }
+        get() = p.getInt("boards", 0); set(v) { p.edit().putInt("boards", v).apply() }
     var youtubeOn: Boolean
         get() = p.getBoolean("ytOn", true); set(v) { p.edit().putBoolean("ytOn", v).apply() }
     var tiktokOn: Boolean
