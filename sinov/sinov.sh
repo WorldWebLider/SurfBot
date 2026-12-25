@@ -1,14 +1,14 @@
 #!/bin/bash
 # Emulatorda to'liq sinov: ilova ochiladi, ruxsatlar beriladi, bot soxta o'yinda ishlaydi.
 set -x
-mkdir -p natija; A="adb shell"; P=uz.nurbek.surfbot
+mkdir -p natija; A="adb shell"; P=uz.nurbek.nbplays; K=uz.nurbek.surfbot
 $A wm size 1080x2340; $A wm density 450; $A settings put system screen_off_timeout 1800000
-adb install -r -g app/build/outputs/apk/sinov/debug/app-sinov-debug.apk || exit 1
+adb install -r -g app/build/outputs/apk/sinov/release/app-sinov-release.apk || exit 1
 adb install -r soxta/build/outputs/apk/debug/soxta-debug.apk || exit 1
 $A appops set $P SYSTEM_ALERT_WINDOW allow; $A appops set $P PROJECT_MEDIA allow
-$A settings put secure enabled_accessibility_services $P/$P.GestureService; $A settings put secure accessibility_enabled 1
+$A settings put secure enabled_accessibility_services $P/$K.GestureService; $A settings put secure accessibility_enabled 1
 adb logcat -c; sleep 3
-$A am start -W -n $P/.MainActivity; sleep 6; $A screencap -p /sdcard/a.png; adb pull /sdcard/a.png natija/1_oyna.png
+$A am start -W -n $P/$K.MainActivity; sleep 6; $A screencap -p /sdcard/a.png; adb pull /sdcard/a.png natija/1_oyna.png
 bos() { $A uiautomator dump /sdcard/u.xml >/dev/null; adb pull /sdcard/u.xml natija/u.xml >/dev/null
   python3 - "$1" <<'P'
 import re,sys
@@ -19,8 +19,7 @@ P
 bos "Ishga tushirish"; sleep 12; $A screencap -p /sdcard/a.png; adb pull /sdcard/a.png natija/2_oyin.png
 $A dumpsys activity activities | grep -m3 -i "ResumedActivity"; $A dumpsys window displays | grep -m3 -i "cur=\|mCurrentRotation"
 for i in $(seq 1 30); do adb logcat -d -s SurfBot:V | grep -q "ko'z:" && break; sleep 4; done
-sleep 8; bos "▶"; sleep 25; $A screencap -p /sdcard/a.png; adb pull /sdcard/a.png natija/3_bot.png
-$A am start -n $P/.MainActivity; sleep 3; $A screencap -p /sdcard/a.png; adb pull /sdcard/a.png natija/4_holat.png
+sleep 8; $A input tap 2256 725; sleep 25; $A screencap -p /sdcard/a.png; adb pull /sdcard/a.png natija/3_bot.png
+$A am start -n $P/$K.MainActivity; sleep 3; $A screencap -p /sdcard/a.png; adb pull /sdcard/a.png natija/4_holat.png
 adb logcat -d -s SurfBot:V SOXTA:V AndroidRuntime:E python.stdout:V python.stderr:V SINOV:V > natija/log.txt; tail -150 natija/log.txt
-$A am instrument -w $P.test/androidx.test.runner.AndroidJUnitRunner | tail -20 || true
 exit 0

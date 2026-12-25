@@ -16,7 +16,12 @@ class Miya(ctx: Context) {
         val x = File(ctx.filesDir, "xotira_bosh.json")
         ctx.assets.open("xotira.json").use { i -> x.outputStream().use { i.copyTo(it) } }
         val dir = File(ctx.filesDir, "xotira").apply { mkdirs() }
-        bot = Python.getInstance().getModule("telefon").callAttr("Bot", x.absolutePath, dir.absolutePath)
+        // The brain is a small zip next to the app, so it can be replaced without touching the rest.
+        val z = File(ctx.filesDir, "miya.zip")
+        ctx.assets.open("miya.zip").use { i -> z.outputStream().use { i.copyTo(it) } }
+        val py = Python.getInstance()
+        py.getModule("sys")["path"]!!.callAttr("insert", 0, z.absolutePath)
+        bot = py.getModule("telefon").callAttr("Bot", x.absolutePath, dir.absolutePath)
     }
 
     fun boards(n: Int) { bot.callAttr("sozla", n) }
