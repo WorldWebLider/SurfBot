@@ -148,7 +148,7 @@ class MainActivity : Activity() {
         val j = s?.stats ?: "{}"
         put(info, if (s == null) "O'chiq" else buildString {
             append(s.state)
-            if (s.ready) append("\nKo'z: ${s.eyeInfo}")
+            if (s.ready) append("\nKo'z: ${s.eyeInfo}\n${s.eyeNote}\nBatareya: ${s.heatInfo}")
             if (j.length > 5) append("\n${Miya.num(j, "fps")} kadr/s, kechikish ${Miya.num(j, "ms")} ms (+${Miya.num(j, "qosh")})\nO'yinlar: ${Miya.num(j, "oyin")}, o'rtacha ${Miya.num(j, "ortacha")} s, eng uzuni ${Miya.num(j, "rekord")} s")
         })
     }

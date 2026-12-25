@@ -36,6 +36,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.provider.MediaStore
@@ -118,7 +119,7 @@ class BotService : Service() {
         projection = p
         registerReceiver(guard, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_BATTERY_CHANGED) })
         turnLandscape()
-        thread = HandlerThread("bot", Process.THREAD_PRIORITY_URGENT_DISPLAY).also { it.start() }
+        thread = HandlerThread("bot", Process.THREAD_PRIORITY_DISPLAY).also { it.start() }
         waitLandscape(0)
         Thread {
             try {
@@ -154,6 +155,7 @@ class BotService : Service() {
             FLAG_NOT_FOCUSABLE or FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
             screenOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            preferredRefreshRate = 60f      // 120 Hz only heats the phone
             wholeScreen(this)
         }
         turner = View(this).also { wm.addView(it, lp) }
@@ -280,6 +282,20 @@ class BotService : Service() {
         e.rewind()
     }
 
+    /** The bot looks at 45 pictures a second (30 when the phone is hot or has no NPU), so that the game itself stays smooth. */
+    private var next = 0L
+    private var heat = 0
+    private var heatAt = 0L
+    val heatInfo get() = "%.0f°C%s".format(temp, if (heat >= PowerManager.THERMAL_STATUS_MODERATE) ", telefon qizigan" else "")
+    @Volatile private var temp = 0f
+    private fun inTime(now: Long, npu: Boolean): Boolean {
+        if (now - heatAt > 2_000_000_000L) { heatAt = now; heat = getSystemService(PowerManager::class.java).currentThermalStatus }
+        val gap = 1_000_000_000L / if (npu && heat < PowerManager.THERMAL_STATUS_MODERATE) 45 else 30
+        if (now < next - 2_000_000L) return false
+        next = maxOf(next + gap, now + gap / 2)
+        return true
+    }
+
     private var pausedAt = 0L
     private var lastStats = 0L
     private var errors = 0
@@ -310,6 +326,7 @@ class BotService : Service() {
             if (!ready || !active || m == null || e == null || g == null) return
             if (g.front != GAME) { waiting(g); return }
             if (pausedAt != 0L) { pausedAt = 0L; main.post { paint() } }
+            if (!inTime(now, e.name == "NPU")) return
             copy(img)
             m.image(full, gameW, viewH)
             val d = e.run(eyeBuf!!)
@@ -366,7 +383,7 @@ class BotService : Service() {
             when (i?.action) {
                 Intent.ACTION_SCREEN_OFF -> if (active) toggle()
                 Intent.ACTION_BATTERY_CHANGED -> {
-                    val t = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f
+                    val t = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f; temp = t
                     if (t >= HOT && active) { toast("Telefon qizib ketdi (${t}°C). Bot to'xtadi, telefon dam olsin."); toggle() }
                 }
             }

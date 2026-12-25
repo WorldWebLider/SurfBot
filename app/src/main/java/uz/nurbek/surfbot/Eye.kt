@@ -35,7 +35,8 @@ class Eye(private val ctx: Context) {
         ctx.assets.open("koz.onnx").use { i -> if (!f.exists() || f.length() != i.available().toLong()) f.outputStream().use { i.copyTo(it) } }
         val test = testImage()
         val cpu = env.createSession(f.absolutePath, OrtSession.SessionOptions().apply {
-            setIntraOpNumThreads(min(4, max(2, Runtime.getRuntime().availableProcessors() - 2)))
+            setIntraOpNumThreads(min(3, max(2, Runtime.getRuntime().availableProcessors() - 4)))      // the game needs the other cores
+            addConfigEntry("session.intra_op.allow_spinning", "0")      // waiting threads must sleep, not burn the processor
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
         })
         ses = cpu
@@ -44,8 +45,9 @@ class Eye(private val ctx: Context) {
         try {
             Os.setenv("ADSP_LIBRARY_PATH", ctx.applicationInfo.nativeLibraryDir, true)
             val npu = env.createSession(f.absolutePath, OrtSession.SessionOptions().apply {
+                setIntraOpNumThreads(2); addConfigEntry("session.intra_op.allow_spinning", "0")
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                addQnn(mapOf("backend_path" to "libQnnHtp.so", "htp_performance_mode" to "burst", "enable_htp_fp16_precision" to "1",
+                addQnn(mapOf("backend_path" to "libQnnHtp.so", "htp_performance_mode" to "sustained_high_performance", "enable_htp_fp16_precision" to "1",
                     "htp_graph_finalization_optimization_mode" to "3"))
             })
             ses = npu
