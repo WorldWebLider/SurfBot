@@ -151,8 +151,15 @@ class BotService : Service() {
             FLAG_NOT_FOCUSABLE or FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
             screenOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            wholeScreen(this)
         }
         turner = View(this).also { wm.addView(it, lp) }
+    }
+
+    /** Overlay coordinates start at the real edge of the screen, not after the camera hole. */
+    private fun wholeScreen(lp: WindowManager.LayoutParams) {
+        if (Build.VERSION.SDK_INT >= 30) { lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS; lp.fitInsetsTypes = 0 }
+        else if (Build.VERSION.SDK_INT >= 28) lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
     }
 
     private fun measure() {
@@ -206,12 +213,42 @@ class BotService : Service() {
         addLabel()
     }
 
+    // Some phones leave a black strip beside the camera hole. The bot looks only at the part where the game is drawn.
+    private var barL = 0
+    private var barR = 0
+    private var barN = 0
+    private var gameX = 0
+    private var gameW = 0
+
+    private fun bars(b: ByteBuffer, rs: Int) {
+        if (barN++ > 40 && barN % 60 != 0) return
+        fun black(x: Int): Boolean {
+            var y = 4
+            while (y < viewH) {
+                val o = y * rs + x * 4
+                if ((b.get(o).toInt() and 255) > 8 || (b.get(o + 1).toInt() and 255) > 8 || (b.get(o + 2).toInt() and 255) > 8) return false
+                y += 9
+            }
+            return true
+        }
+        val lim = viewW / 7
+        var l = 0; while (l < lim && black(l)) l++
+        var r = 0; while (r < lim && black(viewW - 1 - r)) r++
+        if (barN == 1 || l < barL) barL = l
+        if (barN == 1 || r < barR) barR = r
+        val w = (viewW - barL - barR) and 1.inv()
+        val x = if (w >= Eye.W) barL else 0; val nw = if (w >= Eye.W) w else viewW
+        if (x != gameX || nw != gameW) { gameX = x; gameW = nw; Log.i("SurfBot", "o'yin joyi: $x + $nw / $viewW") }
+    }
+
     private fun copy(img: Image) {
-        val pl = img.planes[0]; val b = pl.buffer; val rs = pl.rowStride; val e = eyeBuf!!; val x0 = (viewW - Eye.W) / 2 * 4
+        val pl = img.planes[0]; val b = pl.buffer; val rs = pl.rowStride; val e = eyeBuf!!
+        bars(b, rs)
+        val x0 = (gameW - Eye.W) / 2 * 4
         e.rewind()
         for (y in 0 until viewH) {
-            b.position(y * rs); b.get(full, y * viewW * 4, viewW * 4)
-            e.put(full, y * viewW * 4 + x0, Eye.W * 4)
+            b.position(y * rs + gameX * 4); b.get(full, y * gameW * 4, gameW * 4)
+            e.put(full, y * gameW * 4 + x0, Eye.W * 4)
         }
         e.rewind()
     }
@@ -230,7 +267,7 @@ class BotService : Service() {
             if (g.front != GAME) { waiting(g); return }
             if (pausedAt != 0L) { pausedAt = 0L; main.post { paint() } }
             copy(img)
-            m.image(full, viewW, viewH)
+            m.image(full, gameW, viewH)
             val d = e.run(eyeBuf!!)
             act(m.step(t / 1e9, d, (System.nanoTime() - t) / 1e9), g)
             if (now - lastStats > 1_000_000_000L) { lastStats = now; stats = m.stats(); state = "O'ynayapti"; pauseCard(m.outside()) }
@@ -254,7 +291,7 @@ class BotService : Service() {
         val s = a.split(";")
         when (s[0]) {
             "teg" -> {
-                val x = screenW / 2f + (s[1].toFloat() - 640f) * screenH / 720f; val y = s[2].toFloat() * screenH / 720f
+                val x = (gameX + gameW / 2f) * screenW / viewW + (s[1].toFloat() - 640f) * screenH / 720f; val y = s[2].toFloat() * screenH / 720f
                 g.perform(Human.tap(x, y), Human.tapMs())
             }
             "orqaga" -> main.post { g.back() }
@@ -274,7 +311,7 @@ class BotService : Service() {
         active = !active
         miya?.boards(cfg.boards)
         thread?.let { Handler(it.looper).post { miya?.stop() } }
-        pausedAt = 0L
+        pausedAt = 0L; barN = 0
         state = if (active) "O'ynayapti" else "O'chiq. O'zingiz o'ynashingiz mumkin"
         if (!active) pauseCard(false)
         paint()
@@ -299,6 +336,7 @@ class BotService : Service() {
         val lp = WindowManager.LayoutParams(size, size, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             FLAG_NOT_FOCUSABLE or FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START; x = screenW - size - (10 * d).toInt(); y = (screenH * 0.62f).toInt()
+            wholeScreen(this)
         }
         var dx = 0f; var dy = 0f; var sx = 0; var sy = 0; var t0 = 0L; var moved = false
         tv.setOnTouchListener { _, e ->

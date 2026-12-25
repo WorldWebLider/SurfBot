@@ -6,7 +6,7 @@ $A wm size 1080x2340; $A wm density 450; $A settings put system screen_off_timeo
 adb install -r -g app/build/outputs/apk/sinov/release/app-sinov-release.apk || exit 1
 adb install -r soxta/build/outputs/apk/debug/soxta-debug.apk || exit 1
 $A appops set $P SYSTEM_ALERT_WINDOW allow; $A appops set $P PROJECT_MEDIA allow
-$A settings put secure enabled_accessibility_services $P/$K.GestureService; $A settings put secure accessibility_enabled 1
+$A settings put secure enabled_accessibility_services $P/$K.GestureService; $A settings put secure accessibility_enabled 1; $A settings put secure immersive_mode_confirmations confirmed
 adb logcat -c; sleep 3
 $A am start -W -n $P/$K.MainActivity; sleep 6; $A screencap -p /sdcard/a.png; adb pull /sdcard/a.png natija/1_oyna.png
 bos() { for k in 1 2 3 4; do $A uiautomator dump /sdcard/u.xml 2>&1 | grep -q "dumped to" && break; sleep 2; done; adb pull /sdcard/u.xml natija/u.xml >/dev/null

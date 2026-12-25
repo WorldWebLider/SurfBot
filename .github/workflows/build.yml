@@ -29,7 +29,7 @@ jobs:
         with:
           gradle-version: "9.7.1"
       - name: Build
-        run: gradle :app:assembleTelefonRelease --no-daemon --stacktrace 2>&1 | tail -120; exit ${PIPESTATUS[0]}
+        run: gradle :app:assembleTelefonRelease --no-daemon --stacktrace 2>&1 | grep -v "^\sat org.gradle\|^\sat java" | tail -120; exit ${PIPESTATUS[0]}
       - name: Size
         run: ls -la app/build/outputs/apk/telefon/release/ && unzip -l app/build/outputs/apk/telefon/release/*.apk | sort -k1 -n -r | head -25
       - name: Qobiqni alohida shoxga qo'yish
