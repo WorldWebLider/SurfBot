@@ -11,3 +11,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "SurfBot"
 include(":app")
+include(":soxta")      // emulator tests only
