@@ -69,7 +69,7 @@ class MainActivity : Activity() {
         switch(st, "TikTok", cfg.tiktokOn) { cfg.tiktokOn = it }
         val tu = field(st, "TikTok server manzili (rtmp://…)", cfg.tiktokUrl, false)
         val tk = field(st, "TikTok strim kaliti", cfg.tiktokKey, true)
-        val lb = field(st, "Strimdagi yozuv", cfg.label, false)
+        val lb = field(st, "Strimdagi yozuv (ixtiyoriy, bo'sh qoldirsa bo'ladi)", cfg.label, false)
         liveBtn = button(st, "") {
             cfg.youtubeKey = yk.text.toString(); cfg.tiktokUrl = tu.text.toString(); cfg.tiktokKey = tk.text.toString(); cfg.label = lb.text.toString()
             val s = BotService.instance

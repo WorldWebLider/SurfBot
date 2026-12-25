@@ -30,9 +30,9 @@ class Settings(ctx: Context) {
         get() = p.getString("ttUrl", "") ?: ""; set(v) { p.edit().putString("ttUrl", v.trim()).apply() }
     var tiktokKey: String
         get() = secret("tt"); set(v) = putSecret("tt", v)
-    /** Text shown on the stream so viewers know a bot is playing. Empty = no text. */
+    /** Optional text shown on the stream. Empty = no text. */
     var label: String
-        get() = p.getString("label", "AI bot is playing") ?: ""; set(v) { p.edit().putString("label", v.trim()).apply() }
+        get() = p.getString("label", "") ?: ""; set(v) { p.edit().putString("label", v.trim()).apply() }
     var bitrate: Int
         get() = p.getInt("bitrate", 4500); set(v) { p.edit().putInt("bitrate", v).apply() }
     var hideAds: Boolean
