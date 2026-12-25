@@ -200,8 +200,10 @@ class BotService : Service() {
             InternalAudioSource(p) else NoAudioSource()
         val s = MultiStream(this, arrayOf(checker(YOUTUBE), checker(TIKTOK)), null, null, null, ScreenSource(this, p), audio)
         val h = 720; val w = (h.toDouble() * screenW / screenH / 8).roundToInt() * 8
-        s.prepareVideo(w, h, cfg.bitrate * 1000, 60)
-        s.prepareAudio(44100, true, 128_000)
+        val v = s.prepareVideo(w, h, cfg.bitrate * 1000, 60)
+        val a = s.prepareAudio(44100, true, 128_000)
+        Log.i("SurfBot", "ekran ${screenW}x$screenH, strim ${w}x$h, video $v, ovoz $a (${audio.javaClass.simpleName})")
+        if (!v) toast("Bu telefonda strim videosi tayyorlanmadi. Bot baribir ishlaydi")
         stream = s; streamW = w; streamH = h
         viewW = w * viewH / h
         full = ByteArray(viewW * viewH * 4)
@@ -210,6 +212,7 @@ class BotService : Service() {
         r.setOnImageAvailableListener({ onImage(it) }, Handler(thread!!.looper))
         reader = r
         s.startPreview(r.surface, viewW, viewH)
+        main.postDelayed(watch, 4000)
         addLabel()
     }
 
@@ -257,9 +260,19 @@ class BotService : Service() {
     private var lastStats = 0L
     private var errors = 0
 
+    /** If the phone gives no picture, say so instead of silently doing nothing. */
+    private val watch = object : Runnable { override fun run() {
+        if (instance == null) return
+        if (active && System.nanoTime() - lastFrame > 4_000_000_000L) { say("Ekran tasviri kelmayapti. Botni butunlay to'xtatib, qayta ishga tushiring"); Log.w("SurfBot", "kadr yo'q, jami $frames") }
+        main.postDelayed(this, 4000)
+    } }
+    private var frames = 0L
+    @Volatile private var lastFrame = 0L
+
     private fun onImage(r: ImageReader) {
         val img = try { r.acquireLatestImage() } catch (e: Exception) { null } ?: return
-        val now = System.nanoTime()
+        val now = System.nanoTime(); lastFrame = now
+        if (frames++ % 600 == 0L) Log.i("SurfBot", "kadr $frames, faol $active, oldinda ${GestureService.instance?.front}")
         val t = if (now - img.timestamp in 0..300_000_000L) img.timestamp else now
         try {
             val m = miya; val e = eye; val g = GestureService.instance

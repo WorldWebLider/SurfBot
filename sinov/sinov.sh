@@ -21,7 +21,7 @@ $A dumpsys activity activities | grep -m3 -i "ResumedActivity"; $A dumpsys windo
 for i in $(seq 1 30); do adb logcat -d -s SurfBot:V | grep -q "ko'z:" && break; sleep 4; done
 sleep 8; $A input tap 2256 725; sleep 25; $A screencap -p /sdcard/a.png; adb pull /sdcard/a.png natija/3_bot.png
 # strim: telefondan kompyuterdagi sinov serveriga, keyin yozib olingan videoni tekshiramiz
-timeout 60 ffmpeg -y -loglevel warning -listen 1 -i rtmp://0.0.0.0:1935/live/sinov -t 20 -c copy /tmp/strim.mkv > natija/ffmpeg.txt 2>&1 & F=$!
+timeout 60 ffmpeg -y -loglevel warning -listen 1 -i rtmp://127.0.0.1:1935/live/sinov -t 20 -c copy /tmp/strim.mkv > natija/ffmpeg.txt 2>&1 & F=$!
 sleep 2; $A am start -n $P/$K.MainActivity --es sinov strim; sleep 2; $A am start -n $P/$K.MainActivity --es sinov yozuv; sleep 2; $A am start -n com.kiloo.subwaysurf/uz.nurbek.soxta.Oyin; sleep 25
 $A screencap -p /sdcard/a.png; adb pull /sdcard/a.png natija/5_strim.png
 $A am start -n $P/$K.MainActivity --es sinov stop; wait $F; sleep 3
@@ -29,4 +29,4 @@ ffprobe -v error -show_entries stream=codec_name,width,height,avg_frame_rate,sam
 $A ls -la /sdcard/Movies/NBPlays | tee natija/yozuv.txt
 $A am start -n $P/$K.MainActivity; sleep 3; $A screencap -p /sdcard/a.png; adb pull /sdcard/a.png natija/4_holat.png
 adb logcat -d -s SurfBot:V SOXTA:V AndroidRuntime:E python.stdout:V python.stderr:V SINOV:V > natija/log.txt; tail -150 natija/log.txt
-exit 0
+adb logcat -d --pid=$($A pidof $P) | tail -700 > natija/ilova.txt; exit 0
