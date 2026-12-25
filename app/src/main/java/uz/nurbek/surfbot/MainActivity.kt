@@ -135,19 +135,26 @@ class MainActivity : Activity() {
 
     private fun refresh() {
         val o = Sys.canDrawOverlays(this); val a = GestureService.instance != null; val s = BotService.instance
-        p1.text = if (o) "✅ Suzuvchi oyna" else "Suzuvchi oynaga ruxsat berish"; p1.background = round(if (o) Color.rgb(36, 60, 50) else blue, 12)
-        p2.text = if (a) "✅ Maxsus imkoniyatlar" else "Maxsus imkoniyatlarda yoqish"; p2.background = round(if (a) Color.rgb(36, 60, 50) else blue, 12)
-        bigBtn.text = if (s == null) "Ishga tushirish" else "Butunlay to'xtatish"; bigBtn.background = round(if (s == null) green else red, 12)
-        val live = s?.live ?: BooleanArray(2)
-        liveBtn.text = if (live.any { it }) "Strimni to'xtatish" else "Strimni boshlash"; liveBtn.background = round(if (live.any { it }) red else green, 12)
-        liveInfo.text = "YouTube: ${if (live[0]) "efirda 🔴" else "yo'q"}   TikTok: ${if (live[1]) "efirda 🔴" else "yo'q"}"
-        recBtn.text = if (s?.isRecording == true) "Videoni to'xtatish va saqlash" else "Video yozish (Galereyaga)"
+        val ok = Color.rgb(36, 60, 50)
+        put(p1, if (o) "✅ Suzuvchi oyna" else "Suzuvchi oynaga ruxsat berish", if (o) ok else blue)
+        put(p2, if (a) "✅ Maxsus imkoniyatlar" else "Maxsus imkoniyatlarda yoqish", if (a) ok else blue)
+        put(bigBtn, if (s == null) "Ishga tushirish" else "Butunlay to'xtatish", if (s == null) green else red)
+        val live = s?.live ?: BooleanArray(2); val any = live.any { it }
+        put(liveBtn, if (any) "Strimni to'xtatish" else "Strimni boshlash", if (any) red else green)
+        put(liveInfo, "YouTube: ${if (live[0]) "efirda 🔴" else "yo'q"}   TikTok: ${if (live[1]) "efirda 🔴" else "yo'q"}")
+        put(recBtn, if (s?.isRecording == true) "Videoni to'xtatish va saqlash" else "Video yozish (Galereyaga)")
         val j = s?.stats ?: "{}"
-        info.text = if (s == null) "O'chiq" else buildString {
+        put(info, if (s == null) "O'chiq" else buildString {
             append(s.state)
             if (s.ready) append("\nKo'z: ${s.eyeInfo}")
             if (j.length > 5) append("\n${Miya.num(j, "fps")} kadr/s, kechikish ${Miya.num(j, "ms")} ms (+${Miya.num(j, "qosh")})\nO'yinlar: ${Miya.num(j, "oyin")}, o'rtacha ${Miya.num(j, "ortacha")} s, eng uzuni ${Miya.num(j, "rekord")} s")
-        }
+        })
+    }
+
+    /** Faqat o'zgargan narsani qayta chizadi: oyna har soniyada behuda yangilanmaydi. */
+    private fun put(v: TextView, t: String, c: Int? = null) {
+        if (v.text.toString() != t) v.text = t
+        if (c != null && v.tag != c) { v.tag = c; v.background = round(c, 12) }
     }
 
     private fun start() {

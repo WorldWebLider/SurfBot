@@ -9,7 +9,7 @@ $A appops set $P SYSTEM_ALERT_WINDOW allow; $A appops set $P PROJECT_MEDIA allow
 $A settings put secure enabled_accessibility_services $P/$K.GestureService; $A settings put secure accessibility_enabled 1
 adb logcat -c; sleep 3
 $A am start -W -n $P/$K.MainActivity; sleep 6; $A screencap -p /sdcard/a.png; adb pull /sdcard/a.png natija/1_oyna.png
-bos() { $A uiautomator dump /sdcard/u.xml >/dev/null; adb pull /sdcard/u.xml natija/u.xml >/dev/null
+bos() { for k in 1 2 3 4; do $A uiautomator dump /sdcard/u.xml 2>&1 | grep -q "dumped to" && break; sleep 2; done; adb pull /sdcard/u.xml natija/u.xml >/dev/null
   python3 - "$1" <<'P'
 import re,sys
 m=re.search(r'text="[^"]*'+re.escape(sys.argv[1])+r'[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',open('natija/u.xml',encoding='utf-8').read())

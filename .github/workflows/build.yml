@@ -2,7 +2,11 @@ name: APK yig'ish
 
 on:
   push:
+    branches: [main, v2]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 concurrency:
   group: ${{ github.ref }}
@@ -28,11 +32,11 @@ jobs:
         run: gradle :app:assembleTelefonRelease --no-daemon --stacktrace 2>&1 | tail -120; exit ${PIPESTATUS[0]}
       - name: Size
         run: ls -la app/build/outputs/apk/telefon/release/ && unzip -l app/build/outputs/apk/telefon/release/*.apk | sort -k1 -n -r | head -25
-      - uses: actions/upload-artifact@v4
-        with:
-          name: qobiq
-          path: app/build/outputs/apk/telefon/release/*.apk
-          retention-days: 5
+      - name: Qobiqni alohida shoxga qo'yish
+        run: |
+          mkdir /tmp/apk && split -b 45M -d app/build/outputs/apk/telefon/release/*.apk /tmp/apk/qobiq.
+          echo "$GITHUB_SHA" > /tmp/apk/sha.txt; cd /tmp/apk && git init -q -b apk && git add . && git -c user.name=ci -c user.email=ci@x commit -q -m apk
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" apk
 
   sinov:
     runs-on: ubuntu-latest
@@ -61,14 +65,14 @@ jobs:
           api-level: 34
           target: google_apis
           arch: x86_64
+          profile: pixel_6
           cores: 4
           ram-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: ./sinov/sinov.sh
-      - uses: actions/upload-artifact@v4
+      - name: Natijani alohida shoxga qo'yish
         if: always()
-        with:
-          name: sinov
-          path: natija/
-          retention-days: 3
+        run: |
+          mkdir -p natija && cd natija && echo "$GITHUB_SHA" > sha.txt && git init -q -b natija && git add . && git -c user.name=ci -c user.email=ci@x commit -q -m natija
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" natija
