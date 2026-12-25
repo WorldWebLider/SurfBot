@@ -3,13 +3,51 @@ package uz.nurbek.surfbot
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.graphics.drawable.GradientDrawable
+import android.media.Image
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.BatteryManager
+import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.os.Looper
+import android.os.Process
+import android.os.SystemClock
 import android.provider.MediaStore
+import android.util.DisplayMetrics
+import android.util.Log
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+import android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+import android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+import android.widget.TextView
+import android.widget.Toast
 import com.pedro.common.ConnectChecker
 import com.pedro.encoder.input.gl.render.RenderMode
 import com.pedro.encoder.input.gl.render.filters.`object`.ImageFilterRender
@@ -17,717 +55,397 @@ import com.pedro.encoder.input.sources.audio.AudioSource
 import com.pedro.encoder.input.sources.audio.InternalAudioSource
 import com.pedro.encoder.input.sources.audio.NoAudioSource
 import com.pedro.encoder.input.sources.video.ScreenSource
-import com.pedro.library.rtmp.RtmpStream
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.Service
-import android.content.Intent
-import android.content.pm.ServiceInfo
-import android.graphics.Color
-import android.graphics.Path
-import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
-import android.hardware.display.DisplayManager
-import android.hardware.display.VirtualDisplay
-import android.media.ImageReader
-import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
-import android.os.Build
-import android.os.Handler
-import android.os.HandlerThread
-import android.os.IBinder
-import android.os.Looper
-import android.os.SystemClock
-import android.util.DisplayMetrics
-import android.view.Gravity
-import android.view.MotionEvent
-import android.view.View
-import android.view.WindowManager
-import android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-import android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-import android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-import android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-import android.widget.TextView
-import android.widget.Toast
+import com.pedro.library.multiple.MultiStream
+import com.pedro.library.multiple.MultiType
 import java.io.File
+import java.nio.ByteBuffer
 import kotlin.math.abs
-import kotlin.math.hypot
+import kotlin.math.roundToInt
 
+/**
+ * One screen capture feeds everything, because Android lets only one app capture the screen at a time:
+ * screen -> (a) small picture for the bot, (b) encoder for YouTube / TikTok / mp4.
+ */
 class BotService : Service() {
     companion object {
         @Volatile var instance: BotService? = null
         const val EXTRA_DATA = "data"
-        const val GAME_PKG = "com.kiloo.subwaysurf"
+        const val STOP = "stop"
+        const val GAME = "com.kiloo.subwaysurf"
+        const val YOUTUBE = 0
+        const val TIKTOK = 1
+        const val HOT = 46f       // battery °C at which the bot rests
     }
 
-    enum class Mode { BOT, REC }
-
-    private lateinit var wm: WindowManager
     private val main = Handler(Looper.getMainLooper())
+    private lateinit var wm: WindowManager
+    private val cfg by lazy { Settings(this) }
     private var projection: MediaProjection? = null
-    private var vd: VirtualDisplay? = null
     private var reader: ImageReader? = null
-    private var capThread: HandlerThread? = null
-
+    private var thread: HandlerThread? = null
+    private var eye: Eye? = null
+    private var miya: Miya? = null
+    private var turner: View? = null
     private var bubble: TextView? = null
-    private var bubbleParams: WindowManager.LayoutParams? = null
-    private var touchLayer: View? = null
-    private var touchParams: WindowManager.LayoutParams? = null
-
-    @Volatile var active = false
-        private set
-    @Volatile var mode = Mode.BOT
-        private set
-    @Volatile private var brain: Brain = RuleBrain()
-    @Volatile private var pending = false
-    @Volatile private var lastSmall: ByteArray? = null
-    private var recorder: Recorder? = null
-    @Volatile private var lastUserSwipe = 0L
-    private var lastNoneSample = 0L
     private var screenW = 0
     private var screenH = 0
-    private var rowBuf = ByteArray(0)
-    private var lastFrameAt = 0L
+
+    @Volatile var active = false; private set
+    @Volatile var ready = false; private set
+    /** One line for the app's screen. */
+    @Volatile var state = "Tayyorlanmoqda…"; private set
+    @Volatile var stats = "{}"; private set
+    val eyeInfo get() = eye?.let { "${it.name}, ${Miya.f(it.ms)} ms" } ?: "…"
+    val eyeNote get() = eye?.note ?: ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == STOP) { stopSelf(); return START_NOT_STICKY }
         if (intent == null || projection != null) return START_NOT_STICKY
-        startFg()
-        val data: Intent? = if (Build.VERSION.SDK_INT >= 33)
-            intent.getParcelableExtra(EXTRA_DATA, Intent::class.java)
-        else @Suppress("DEPRECATION") intent.getParcelableExtra<Intent>(EXTRA_DATA)
+        foreground()
+        @Suppress("DEPRECATION")
+        val data: Intent? = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(EXTRA_DATA, Intent::class.java) else intent.getParcelableExtra(EXTRA_DATA)
         if (data == null) { stopSelf(); return START_NOT_STICKY }
-
         instance = this
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        measure()
-        brain = loadBrain()
-        startCapture(data)
-        showBubble()
-        Toast.makeText(this, "SurfBot tayyor: ${brain.name}", Toast.LENGTH_SHORT).show()
+        val p = getSystemService(MediaProjectionManager::class.java).getMediaProjection(Activity.RESULT_OK, data)
+        if (p == null) { toast("Ekranga ruxsat berilmadi"); stopSelf(); return START_NOT_STICKY }
+        p.registerCallback(object : MediaProjection.Callback() { override fun onStop() { main.post { stopSelf() } } }, main)
+        projection = p
+        registerReceiver(guard, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_BATTERY_CHANGED) })
+        turnLandscape()
+        thread = HandlerThread("bot", Process.THREAD_PRIORITY_URGENT_DISPLAY).also { it.start() }
+        waitLandscape(0)
+        Thread {
+            try {
+                eye = Eye(this).also { it.load() }
+                miya = Miya(this).also { it.boards(cfg.boards) }
+                ready = true; say("Tayyor. O'yinda suzuvchi tugmani bosing")
+                toast("Bot tayyor ✅ Suzuvchi tugmani bosing")
+            } catch (e: Throwable) { Log.e("SurfBot", "init", e); say("Xato: ${e.message}"); toast("Xato: ${e.message}") }
+            main.post { paint() }
+        }.start()
         return START_NOT_STICKY
     }
 
-    // ---------- setup ----------
+    private fun say(s: String) { state = s }
+    private fun toast(s: String) = main.post { Toast.makeText(this, s, Toast.LENGTH_LONG).show() }
 
-    private fun startFg() {
-        val ch = "surfbot"
+    private fun foreground() {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(ch, "SurfBot", NotificationManager.IMPORTANCE_LOW))
-        val n = Notification.Builder(this, ch)
-            .setContentTitle("SurfBot ishlayapti")
-            .setSmallIcon(android.R.drawable.ic_media_play)
-            .build()
-        if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        else startForeground(1, n)
+        nm.createNotificationChannel(NotificationChannel("bot", "NB Plays Bot", NotificationManager.IMPORTANCE_LOW))
+        val stop = PendingIntent.getService(this, 1, Intent(this, BotService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val n = Notification.Builder(this, "bot").setContentTitle("NB Plays Bot ishlayapti").setSmallIcon(R.drawable.ic_bot)
+            .setContentIntent(open).setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "Butunlay to'xtatish", stop).build()).build()
+        if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION) else startForeground(1, n)
+    }
+
+    // ---------- landscape ----------
+
+    /** An invisible 1-pixel window that asks for landscape: the game then runs exactly like on the computer. */
+    private fun turnLandscape() {
+        val lp = WindowManager.LayoutParams(1, 1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            FLAG_NOT_FOCUSABLE or FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.START
+            screenOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
+        turner = View(this).also { wm.addView(it, lp) }
     }
 
     private fun measure() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            val b = wm.maximumWindowMetrics.bounds
-            screenW = b.width(); screenH = b.height()
-        } else {
-            val m = DisplayMetrics()
-            @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(m)
-            screenW = m.widthPixels; screenH = m.heightPixels
-        }
+        if (Build.VERSION.SDK_INT >= 30) { val b = wm.maximumWindowMetrics.bounds; screenW = b.width(); screenH = b.height() }
+        else { val m = DisplayMetrics(); @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(m); screenW = m.widthPixels; screenH = m.heightPixels }
     }
 
-    private var brainStamp = 0L
-
-    /** Priority: model trained on this phone, then an imported .tflite, then the rules. */
-    private fun loadBrain(): Brain {
-        val net = File(filesDir, Trainer.MODEL)
-        brainStamp = net.lastModified()
-        if (net.exists()) try { return NetBrain(net) } catch (e: Exception) {}
-        val f = File(filesDir, "model.tflite")
-        return if (f.exists()) try { ModelBrain(f) } catch (e: Exception) { RuleBrain() } else RuleBrain()
+    private fun waitLandscape(n: Int) {
+        measure()
+        if (screenW > screenH) { main.postDelayed({ begin() }, 300); return }
+        if (n > 40) { toast("Ekran yotiq holatga o'tmadi. Bot faqat yotiq ekranda ishlaydi."); stopSelf(); return }
+        main.postDelayed({ waitLandscape(n + 1) }, 100)
     }
 
-    /** Between runs: pick up a freshly trained model, and retrain when enough new play was collected. */
-    private fun betweenRuns() {
-        if (File(filesDir, Trainer.MODEL).lastModified() != brainStamp) brain = loadBrain()
-        if (!cfg.selfLearn || Trainer.running || isStreaming) return
-        val total = Trainer.sampleCount(this)
-        if (total >= Trainer.MIN_SAMPLES && total - cfg.trainedAt >= 2000)
-            Trainer.start(this, background = true) { toast(it) }
+    private fun begin() {
+        val p = projection ?: return
+        measure()
+        try { capture(p) } catch (e: Exception) { Log.e("SurfBot", "capture", e); toast("Ekranni olishda xato: ${e.message}"); stopSelf(); return }
+        showBubble()
+        main.postDelayed({ launchGame() }, 400)
     }
 
-    /**
-     * One screen capture feeds everything (Android allows only one at a time):
-     * ScreenSource -> GL -> (a) small preview into ImageReader for the bot,
-     *                      (b) encoder for YouTube stream and/or mp4 recording.
-     */
-    private fun startCapture(data: Intent) {
-        val mpm = getSystemService(MediaProjectionManager::class.java)
-        val p = mpm.getMediaProjection(Activity.RESULT_OK, data)
-        p.registerCallback(object : MediaProjection.Callback() {
-            override fun onStop() { main.post { stopSelf() } }
-        }, main)
-        projection = p
+    private fun launchGame() {
+        packageManager.getLaunchIntentForPackage(GAME)?.let {
+            try { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { toast("Subway Surfers'ni o'zingiz oching") }
+        } ?: toast("Telefonda Subway Surfers topilmadi")
+    }
 
-        val audio: AudioSource =
-            if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
-                InternalAudioSource(p) else NoAudioSource()
-        val s = RtmpStream(this, checker, ScreenSource(this, p), audio)
-        streamW = 720
-        streamH = ((720L * screenH / screenW).toInt()) and 1.inv()
-        s.prepareVideo(streamW, streamH, 3_500_000, 30)
+    // ---------- capture ----------
+
+    private var viewW = 0
+    private val viewH = Eye.H
+    private var full = ByteArray(0)
+    private var eyeBuf: ByteBuffer? = null
+
+    private fun capture(p: MediaProjection) {
+        val audio: AudioSource = if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+            InternalAudioSource(p) else NoAudioSource()
+        val s = MultiStream(this, arrayOf(checker(YOUTUBE), checker(TIKTOK)), null, null, null, ScreenSource(this, p), audio)
+        val h = 720; val w = (h.toDouble() * screenW / screenH / 8).roundToInt() * 8
+        s.prepareVideo(w, h, cfg.bitrate * 1000, 60)
         s.prepareAudio(44100, true, 128_000)
-        stream = s
-
-        val t = HandlerThread("cap").also { it.start() }
-        capThread = t
-        val w = (screenW / 4) and 1.inv()
-        val h = (screenH / 4) and 1.inv()
-        val r = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
-        r.setOnImageAvailableListener({ onImage(it) }, Handler(t.looper))
+        stream = s; streamW = w; streamH = h
+        viewW = w * viewH / h
+        full = ByteArray(viewW * viewH * 4)
+        eyeBuf = ByteBuffer.allocateDirect(Eye.W * viewH * 4).order(java.nio.ByteOrder.nativeOrder())
+        val r = ImageReader.newInstance(viewW, viewH, PixelFormat.RGBA_8888, 3)
+        r.setOnImageAvailableListener({ onImage(it) }, Handler(thread!!.looper))
         reader = r
-        s.startPreview(r.surface, w, h)
+        s.startPreview(r.surface, viewW, viewH)
+        addLabel()
     }
 
-    // ---------- YouTube stream & mp4 recording ----------
-
-    private var stream: RtmpStream? = null
-    private var streamW = 720
-    private var streamH = 1560
-    @Volatile var streamWanted = false
-        private set
-    private var streamUrl = ""
-    private var recordFile: File? = null
-    private var pauseShown = false
-    private var pauseFilter: ImageFilterRender? = null
-    private var unknownSince = 0L
-
-    val isStreaming get() = stream?.isStreaming == true
-    val isRecording get() = stream?.isRecording == true
-
-    private fun toast(msg: String) = main.post { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
-
-    private val checker = object : ConnectChecker {
-        override fun onConnectionStarted(url: String) {}
-        override fun onConnectionSuccess() { toast("Strim boshlandi ✅") }
-        override fun onConnectionFailed(reason: String) {
-            toast("Strim uzildi ($reason). 5 soniyadan keyin qayta ulanadi…")
-            main.post {
-                stream?.stopStream()
-                main.postDelayed({ if (streamWanted) startStreamInternal() }, 5000)
-            }
+    private fun copy(img: Image) {
+        val pl = img.planes[0]; val b = pl.buffer; val rs = pl.rowStride; val e = eyeBuf!!; val x0 = (viewW - Eye.W) / 2 * 4
+        e.rewind()
+        for (y in 0 until viewH) {
+            b.position(y * rs); b.get(full, y * viewW * 4, viewW * 4)
+            e.put(full, y * viewW * 4 + x0, Eye.W * 4)
         }
-        override fun onDisconnect() {}
-        override fun onAuthError() { toast("Stream key noto'g'ri"); main.post { stopStream() } }
-        override fun onAuthSuccess() {}
+        e.rewind()
     }
 
-    fun startStream(key: String): Boolean {
-        if (key.isBlank()) return false
-        streamUrl = "rtmp://a.rtmp.youtube.com/live2/$key"
-        streamWanted = true
-        startStreamInternal()
-        return true
-    }
-
-    private fun startStreamInternal() {
-        val s = stream ?: return
-        if (s.isStreaming) return
-        try { s.startStream(streamUrl) } catch (e: Exception) { toast("Strim xatosi: ${e.message}") }
-    }
-
-    fun stopStream() {
-        streamWanted = false
-        stream?.let { if (it.isStreaming) it.stopStream() }
-    }
-
-    fun startRecording() {
-        val s = stream ?: return
-        if (s.isRecording) return
-        val dir = getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir
-        val f = File(dir, "surfbot_${System.currentTimeMillis()}.mp4")
-        recordFile = f
-        try {
-            s.startRecord(f.absolutePath) { }
-            toast("Video yozilyapti")
-        } catch (e: Exception) { toast("Yozish xatosi: ${e.message}") }
-    }
-
-    fun stopRecording() {
-        val s = stream ?: return
-        if (!s.isRecording) return
-        s.stopRecord()
-        val f = recordFile ?: return
-        // Give the muxer a moment to finish, then put the video in the Gallery (Movies/SurfBot).
-        main.postDelayed({ Thread { saveToGallery(f) }.start() }, 800)
-    }
-
-    private fun saveToGallery(f: File) {
-        if (Build.VERSION.SDK_INT < 29 || !f.exists()) { toast("Video saqlandi: ${f.name}"); return }
-        try {
-            val values = ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME, f.name)
-                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/SurfBot")
-            }
-            val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return
-            contentResolver.openOutputStream(uri)?.use { out -> f.inputStream().use { it.copyTo(out) } }
-            f.delete()
-            toast("Video Galereyaga saqlandi (Movies/SurfBot)")
-        } catch (e: Exception) { toast("Galereyaga saqlab bo'lmadi: ${e.message}") }
-    }
-
-    /** While an ad / unknown screen is up, viewers see a pause card instead. The bot still sees the real screen. */
-    private fun updatePause(s: Screen, t: Long) {
-        val live = isStreaming || isRecording
-        if (s == Screen.UNKNOWN) { if (unknownSince == 0L) unknownSince = t } else unknownSince = 0L
-        val want = live && cfg.hideAds && unknownSince != 0L && t - unknownSince > 600
-        if (want == pauseShown) return
-        pauseShown = want
-        val gl = stream?.getGlInterface() ?: return
-        if (want) {
-            val f = ImageFilterRender().apply {
-                setImage(pauseBitmap())
-                setScale(100f, 100f)
-                setPosition(0f, 0f)
-                renderMode = RenderMode.OUTPUT  // stream/recording only, not the bot's view
-            }
-            pauseFilter = f
-            gl.addFilter(f)
-        } else {
-            pauseFilter?.let { gl.removeFilter(it) }
-            pauseFilter = null
-        }
-    }
-
-    private var pauseBmp: Bitmap? = null
-    private fun pauseBitmap(): Bitmap = pauseBmp ?: run {
-        val b = Bitmap.createBitmap(streamW, streamH, Bitmap.Config.ARGB_8888)
-        val c = Canvas(b)
-        c.drawColor(Color.rgb(16, 24, 32))
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER }
-        p.textSize = streamW * 0.09f
-        c.drawText("Bir daqiqa…", streamW / 2f, streamH * 0.47f, p)
-        p.textSize = streamW * 0.045f
-        p.color = Color.rgb(170, 180, 190)
-        c.drawText("O'yin hozir davom etadi", streamW / 2f, streamH * 0.53f, p)
-        b.also { pauseBmp = it }
-    }
-
-    // ---------- frames ----------
+    private var pausedAt = 0L
+    private var lastStats = 0L
+    private var errors = 0
 
     private fun onImage(r: ImageReader) {
         val img = try { r.acquireLatestImage() } catch (e: Exception) { null } ?: return
+        val now = System.nanoTime()
+        val t = if (now - img.timestamp in 0..300_000_000L) img.timestamp else now
         try {
-            // Frames are read even while the bot is off: the stream's ad-pause needs them.
-            if (!active && !isStreaming && !isRecording) return
-            // Recording your play needs fewer frames; this leaves the CPU to the game.
-            val now = SystemClock.uptimeMillis()
-            if (active && mode == Mode.REC && now - lastFrameAt < 66) return
-            lastFrameAt = now
-            val plane = img.planes[0]
-            val buf = plane.buffer
-            val ps = plane.pixelStride
-            val rs = plane.rowStride
-            val w = img.width
-            val h = img.height
-            if (rowBuf.size < rs) rowBuf = ByteArray(rs)
-            val px = IntArray(w * h)
-            for (y in 0 until h) {
-                buf.position(y * rs)
-                buf.get(rowBuf, 0, minOf(rs, buf.remaining()))
-                var o = 0
-                for (x in 0 until w) {
-                    px[y * w + x] = ((rowBuf[o].toInt() and 255) shl 16) or
-                        ((rowBuf[o + 1].toInt() and 255) shl 8) or
-                        (rowBuf[o + 2].toInt() and 255)
-                    o += ps
-                }
+            val m = miya; val e = eye; val g = GestureService.instance
+            if (!ready || !active || m == null || e == null || g == null) return
+            if (g.front != GAME) { waiting(g); return }
+            if (pausedAt != 0L) { pausedAt = 0L; main.post { paint() } }
+            copy(img)
+            m.image(full, viewW, viewH)
+            val d = e.run(eyeBuf!!)
+            act(m.step(t / 1e9, d, (System.nanoTime() - t) / 1e9), g)
+            if (now - lastStats > 1_000_000_000L) { lastStats = now; stats = m.stats(); state = "O'ynayapti"; pauseCard(m.outside()) }
+            errors = 0
+        } catch (e: Throwable) {
+            Log.e("SurfBot", "kadr", e)      // one bad frame must not break the stream
+            if (++errors == 30) { say("Xato: ${e.message}"); toast("Bot xatosi: ${e.message}"); main.post { if (active) toggle() } }
+        } finally { img.close() }
+    }
+
+    /** Another app is in front: the bot does not touch anything. If an ad threw us into the shop, go back. */
+    private fun waiting(g: GestureService) {
+        val now = SystemClock.uptimeMillis()
+        if (pausedAt == 0L) { pausedAt = now; miya?.stop(); state = "O'yin oldinda emas, bot kutyapti"; main.post { paint() }; adLeft = false }
+        if (g.front == "com.android.vending" && !adLeft && now - pausedAt > 1500) { adLeft = true; main.post { g.back() } }
+    }
+    private var adLeft = false
+
+    private fun act(a: String, g: GestureService) {
+        if (a.isEmpty()) return
+        val s = a.split(";")
+        when (s[0]) {
+            "teg" -> {
+                val x = screenW / 2f + (s[1].toFloat() - 640f) * screenH / 720f; val y = s[2].toFloat() * screenH / 720f
+                g.perform(Human.tap(x, y), Human.tapMs())
             }
-            val f = Frame(w, h, px, SystemClock.uptimeMillis())
-            val s = ScreenReader.read(f)
-            updatePause(s, f.t)
-            if (!active) return
-            if (mode == Mode.BOT) autoStep(f, s) else recStep(f, s)
-        } catch (e: Exception) {
-            // Never crash mid-stream because of one bad frame.
-        } finally {
-            img.close()
-        }
-    }
-
-    // ---------- full game loop: run, continue, restart, boxes, ads ----------
-
-    private val cfg by lazy { Settings(this) }
-    private var screen = Screen.UNKNOWN
-    private var screenSince = 0L
-    private var menuDelay = 1500L
-    private var lastMenuAct = 0L
-    private var inRun = false
-    private var keysUsed = 0
-    private var boardsUsed = 0
-    private var lastBoard = 0L
-
-    private fun autoStep(f: Frame, s: Screen) {
-        if (s != screen) { screen = s; screenSince = f.t; menuDelay = Human.menuWait() }
-
-        if (s == Screen.PLAYING) {
-            if (!inRun) { inRun = true; betweenRuns(); brain.reset(); keysUsed = 0; boardsUsed = 0 }
-            (brain as? RuleBrain)?.boardAllowed =
-                cfg.hoverboard && boardsUsed < cfg.maxBoards && f.t - lastBoard > 35_000
-            botStep(f)
-            return
-        }
-        if (s == Screen.CONTINUE || s == Screen.RESULTS) selfDrop()
-        if (s == Screen.RESULTS || s == Screen.MENU) inRun = false
-        if (!cfg.autoRestart || pending || f.t - lastMenuAct < 1500) return
-
-        val stable = f.t - screenSince
-        when (s) {
-            // Never touch the green "watch ad" button; only the key button.
-            Screen.CONTINUE -> if (cfg.useKeys && keysUsed < cfg.maxKeys && stable > 500) {
-                keysUsed++
-                tap(ScreenReader.TAP_KEY, f.t)
+            "orqaga" -> main.post { g.back() }
+            "skeyt" -> {
+                val x = screenW * 0.55f; val y = screenH * 0.45f
+                g.doubleTap(Human.tap(x, y), Human.tap(x, y), 35, Human.doubleGap(), 35)
             }
-            Screen.RESULTS -> if (stable > menuDelay) tap(ScreenReader.TAP_PLAY, f.t)
-            Screen.MENU -> if (stable > menuDelay) tap(ScreenReader.TAP_MENU, f.t)
-            Screen.BOX -> if (cfg.openBoxes && stable > 600) tap(ScreenReader.TAP_BOX, f.t)
-                else if (stable > 3000) back(f.t)
-            Screen.UNKNOWN -> handleUnknown(f.t, stable)
-            else -> {}
-        }
-    }
-
-    /** Ads, pop-ups, box rewards: wait like a person, then press Back. Relaunch the game if it was left. */
-    private fun handleUnknown(now: Long, stable: Long) {
-        val g = GestureService.instance ?: return
-        val pkg = g.foregroundPkg
-        if (pkg.isNotEmpty() && pkg != GAME_PKG && stable > 8000) {
-            lastMenuAct = now
-            launchGame()
-            return
-        }
-        if (stable > 5000 && now - lastMenuAct > 4000) back(now)
-    }
-
-    private fun back(now: Long) {
-        lastMenuAct = now
-        main.post { GestureService.instance?.pressBack() }
-    }
-
-    private fun launchGame() = main.post {
-        packageManager.getLaunchIntentForPackage(GAME_PKG)?.let {
-            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            try { startActivity(it) } catch (e: Exception) {}
-        }
-    }
-
-    private fun tap(target: Pair<Float, Float>, now: Long) {
-        lastMenuAct = now
-        pending = true
-        main.post {
-            val g = GestureService.instance
-            if (g == null || !g.perform(Human.tapPoint(target.first, target.second, screenW, screenH), Human.tapDuration()) { pending = false })
-                pending = false
-        }
-    }
-
-    // ---------- self-learning: keep only moves the bot survived ----------
-
-    private class SelfSample(val t: Long, val a: Action, val s: ByteArray)
-    private val selfBuf = ArrayDeque<SelfSample>()
-    @Volatile private var selfRec: Recorder? = null
-    private var lastSelfNone = 0L
-
-    /** A sample is written to disk only after the bot stayed alive 5 more seconds. */
-    private fun selfAdd(t: Long, a: Action, f: Frame) {
-        val rec = selfRec ?: return
-        synchronized(selfBuf) {
-            selfBuf.addLast(SelfSample(t, a, f.small()))
-            while (selfBuf.isNotEmpty() && selfBuf.first().t < t - 5000) {
-                val e = selfBuf.removeFirst()
-                rec.add(e.a, e.s)
-            }
-        }
-    }
-
-    /** Crash: the last seconds led to it, so they are thrown away. */
-    private fun selfDrop() = synchronized(selfBuf) { selfBuf.clear() }
-
-    private val coinEye = CoinEye()
-    private var lastBrainAct = 0L
-
-    private fun botStep(f: Frame) {
-        if (pending) return
-        val b = brain
-        val a = b.decide(f)
-        if (a == Action.NONE) {
-            // Nothing dangerous: maybe step toward coins (only with a learned model; safety always comes first).
-            if (b.learned && cfg.collectCoins && f.t - lastBrainAct > 600) {
-                val c = coinEye.suggest(f)
-                if (c != Action.NONE) {
-                    pending = true
-                    main.postDelayed({ doAction(c) { pending = false } }, Human.reactionDelay(true))
-                    return
-                }
-            }
-            if (f.t - lastSelfNone > 250) { lastSelfNone = f.t; if (Math.random() < 0.35) selfAdd(f.t, a, f) }
-            return
-        }
-        lastBrainAct = f.t
-        coinEye.reset()
-        if (a == Action.BOARD) { boardsUsed++; lastBoard = f.t } else selfAdd(f.t, a, f)
-        pending = true
-        main.postDelayed({ doAction(a) { pending = false } }, Human.reactionDelay(b.learned))
-    }
-
-    private fun doAction(a: Action, done: () -> Unit) {
-        if (!active) { done(); return }
-        val g = GestureService.instance ?: run { done(); return }
-        if (a == Action.BOARD) {
-            val p1 = Human.tapPoint(0.5f, 0.62f, screenW, screenH)
-            val p2 = Human.tapPoint(0.5f, 0.62f, screenW, screenH)
-            if (!g.doubleTap(p1, p2, Human.tapDuration(), Human.doubleTapGap(), Human.tapDuration()) { done() }) done()
-            return
-        }
-        val (path, dur) = Human.swipePath(a, screenW, screenH)
-        if (!g.perform(path, dur) { done() }) done()
-    }
-
-    private class RecFrame(val t: Long, val s: ByteArray)
-    private val recRecent = ArrayDeque<RecFrame>()  // frames of the last 250 ms
-    private val recNone = ArrayDeque<RecFrame>()    // "do nothing" candidates, not yet confirmed
-    @Volatile private var recPlaying = false
-
-    private fun recStep(f: Frame, scr: Screen) {
-        val s = f.small()
-        lastSmall = s
-        recPlaying = scr == Screen.PLAYING
-        synchronized(recRecent) {
-            // Menus, ads and result screens teach the bot nothing about running.
-            if (!recPlaying) { recRecent.clear(); recNone.clear(); return }
-            recRecent.addLast(RecFrame(f.t, s))
-            while (recRecent.first().t < f.t - 250) recRecent.removeFirst()
-            if (f.t - lastUserSwipe > 400 && f.t - lastNoneSample > 200) {
-                lastNoneSample = f.t
-                if (Math.random() < 0.35) recNone.addLast(RecFrame(f.t, s))
-            }
-            // A "do nothing" moment counts only if no swipe followed within 0.7 s.
-            while (recNone.isNotEmpty() && recNone.first().t < f.t - 700)
-                recorder?.add(Action.NONE, recNone.removeFirst().s)
+            else -> { val (p, ms) = Human.swipe(s[0], screenW, screenH); g.perform(p, ms) }
         }
     }
 
     // ---------- on / off ----------
 
     fun toggle() = main.post {
+        if (!ready) { toast("Bot hali tayyorlanmoqda…"); return@post }
+        if (GestureService.instance == null) { toast("Maxsus imkoniyatlardan SurfBot'ni yoqing"); return@post }
         active = !active
-        if (active) {
-            brain = loadBrain()
-            brain.reset()
-            pending = false
-            if (mode == Mode.REC) {
-                recorder = Recorder(File(filesDir, "rec"))
-                addTouchLayer()
-            } else if (cfg.selfLearn) {
-                val dir = File(filesDir, "rec")
-                val used = dir.listFiles()?.sumOf { it.length() } ?: 0L
-                // Stop collecting at ~500 MB so the phone's storage is never filled.
-                if (used < 500L * 1024 * 1024) selfRec = Recorder(dir, "self")
-            }
-        } else {
-            synchronized(recRecent) { recRecent.clear(); recNone.clear() }
-            selfDrop()
-            selfRec?.close()
-            selfRec = null
-            removeTouchLayer()
-            recorder?.let {
-                it.close()
-                Toast.makeText(this, "Yozildi: ${it.count} ta namuna", Toast.LENGTH_SHORT).show()
-            }
-            recorder = null
-        }
-        updateBubble()
+        miya?.boards(cfg.boards)
+        thread?.let { Handler(it.looper).post { miya?.stop() } }
+        pausedAt = 0L
+        state = if (active) "O'ynayapti" else "O'chiq. O'zingiz o'ynashingiz mumkin"
+        if (!active) pauseCard(false)
+        paint()
     }
 
-    private fun switchMode() {
-        if (active) toggle()
-        main.post {
-            mode = if (mode == Mode.BOT) Mode.REC else Mode.BOT
-            updateBubble()
-            val msg = if (mode == Mode.BOT) "Rejim: BOT o'ynaydi" else "Rejim: YOZISH (siz o'ynaysiz)"
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    private val guard = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            when (i?.action) {
+                Intent.ACTION_SCREEN_OFF -> if (active) toggle()
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val t = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f
+                    if (t >= HOT && active) { toast("Telefon qizib ketdi (${t}°C). Bot to'xtadi, telefon dam olsin."); toggle() }
+                }
+            }
         }
     }
-
-    // ---------- floating button ----------
 
     @SuppressLint("ClickableViewAccessibility")
     private fun showBubble() {
-        val d = resources.displayMetrics.density
-        val tv = TextView(this).apply {
-            textSize = 10f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            alpha = 0.45f
+        val d = resources.displayMetrics.density; val size = (40 * d).toInt()
+        val tv = TextView(this).apply { textSize = 15f; gravity = Gravity.CENTER; setTextColor(Color.WHITE) }
+        val lp = WindowManager.LayoutParams(size, size, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            FLAG_NOT_FOCUSABLE or FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.START; x = screenW - size - (10 * d).toInt(); y = (screenH * 0.62f).toInt()
         }
-        val size = (24 * d).toInt()
-        val lp = WindowManager.LayoutParams(
-            size, size, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            FLAG_NOT_FOCUSABLE or FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = screenH / 3 }
-
-        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
-        var downT = 0L; var moved = false
+        var dx = 0f; var dy = 0f; var sx = 0; var sy = 0; var t0 = 0L; var moved = false
         tv.setOnTouchListener { _, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = e.rawX; downY = e.rawY; startX = lp.x; startY = lp.y
-                    downT = SystemClock.uptimeMillis(); moved = false
-                }
+                MotionEvent.ACTION_DOWN -> { dx = e.rawX; dy = e.rawY; sx = lp.x; sy = lp.y; t0 = SystemClock.uptimeMillis(); moved = false }
                 MotionEvent.ACTION_MOVE -> {
-                    val dx = e.rawX - downX; val dy = e.rawY - downY
-                    if (abs(dx) > 12 || abs(dy) > 12) moved = true
-                    if (moved) { lp.x = startX + dx.toInt(); lp.y = startY + dy.toInt(); wm.updateViewLayout(tv, lp) }
+                    if (abs(e.rawX - dx) > 14 || abs(e.rawY - dy) > 14) moved = true
+                    if (moved) { lp.x = sx + (e.rawX - dx).toInt(); lp.y = sy + (e.rawY - dy).toInt(); wm.updateViewLayout(tv, lp) }
                 }
                 MotionEvent.ACTION_UP -> if (!moved) {
-                    if (SystemClock.uptimeMillis() - downT > 600) switchMode() else toggle()
+                    if (SystemClock.uptimeMillis() - t0 > 600) startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    else toggle()
                 }
             }
             true
         }
-        wm.addView(tv, lp)
-        bubble = tv
-        bubbleParams = lp
-        updateBubble()
+        wm.addView(tv, lp); bubble = tv; paint()
     }
 
-    private fun updateBubble() {
+    private fun paint() {
         val tv = bubble ?: return
-        tv.text = ""  // no letters: nothing on stream hints at a bot
-        val color = when {
-            !active -> Color.GRAY
-            mode == Mode.BOT -> Color.rgb(30, 160, 70)
-            else -> Color.rgb(200, 40, 40)
-        }
-        // The ring shows the mode even while off (grey fill + green/red ring).
-        val ring = when (mode) {
-            Mode.BOT -> Color.rgb(30, 160, 70)
-            Mode.REC -> Color.rgb(200, 40, 40)
-        }
-        val d = resources.displayMetrics.density
-        tv.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(color)
-            setStroke((2 * d).toInt(), ring)
-        }
+        val c = when { !ready -> Color.rgb(200, 150, 30); !active -> Color.rgb(90, 95, 105); pausedAt != 0L -> Color.rgb(200, 150, 30); else -> Color.rgb(30, 160, 70) }
+        tv.text = when { !ready -> "…"; active -> "■"; else -> "▶" }
+        tv.alpha = if (active) 0.55f else 0.85f
+        tv.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c); setStroke((2 * resources.displayMetrics.density).toInt(), Color.WHITE) }
     }
 
-    // ---------- recording your play ----------
+    // ---------- YouTube + TikTok ----------
 
-    /** Transparent layer that sees your swipe, saves it, then passes it to the game. */
-    @SuppressLint("ClickableViewAccessibility")
-    private fun addTouchLayer() {
-        if (touchLayer != null) return
-        val v = View(this)
-        val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            FLAG_NOT_FOCUSABLE or FLAG_LAYOUT_IN_SCREEN or FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT
-        )
-        var x0 = 0f; var y0 = 0f
-        var fired = false
-        var snap: ByteArray? = null
-        v.setOnTouchListener { _, e ->
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { x0 = e.rawX; y0 = e.rawY; fired = false; snap = lastSmall }
-                // Fire as soon as the direction is clear — don't wait for the finger to lift.
-                MotionEvent.ACTION_MOVE -> if (!fired && hypot(e.rawX - x0, e.rawY - y0) > screenW * 0.022f) {
-                    fired = true
-                    userSwipe(x0, y0, e.rawX - x0, e.rawY - y0, snap)
-                }
-                MotionEvent.ACTION_UP -> if (!fired) {
-                    val dx = e.rawX - x0; val dy = e.rawY - y0
-                    if (hypot(dx, dy) < screenW * 0.022f) passThrough(Path().apply { moveTo(x0, y0) }, 25L)
-                    else userSwipe(x0, y0, dx, dy, snap)
-                }
+    private var stream: MultiStream? = null
+    private var streamW = 0
+    private var streamH = 0
+    private val wanted = BooleanArray(2)
+    private val urls = arrayOf("", "")
+    val live = BooleanArray(2)
+    private val names = arrayOf("YouTube", "TikTok")
+    val isRecording get() = stream?.isRecording == true
+
+    private fun checker(i: Int) = object : ConnectChecker {
+        override fun onConnectionStarted(url: String) {}
+        override fun onConnectionSuccess() { live[i] = true; toast("${names[i]}: efir boshlandi ✅"); main.post { stream?.requestKeyframe() } }
+        override fun onConnectionFailed(reason: String) {
+            live[i] = false
+            if (!wanted[i]) return
+            toast("${names[i]}: uzildi, 5 soniyadan keyin qayta ulanadi")
+            main.post { try { stream?.stopStream(MultiType.RTMP, i) } catch (e: Exception) {} }
+            main.postDelayed({ if (wanted[i]) connect(i) }, 5000)
+        }
+        override fun onDisconnect() { live[i] = false }
+        override fun onAuthError() { live[i] = false; wanted[i] = false; toast("${names[i]}: strim kaliti noto'g'ri") }
+        override fun onAuthSuccess() {}
+    }
+
+    /** Returns an error text or null. */
+    fun startStreams(): String? {
+        val yt = cfg.youtubeOn && cfg.youtubeKey.isNotEmpty(); val tt = cfg.tiktokOn && cfg.tiktokKey.isNotEmpty() && cfg.tiktokUrl.startsWith("rtmp")
+        if (!yt && !tt) return "Avval YouTube yoki TikTok kalitini kiriting"
+        if (stream == null) return "Avval botni ishga tushiring"
+        if (yt) { urls[YOUTUBE] = "rtmps://a.rtmps.youtube.com:443/live2/${cfg.youtubeKey}"; wanted[YOUTUBE] = true; connect(YOUTUBE) }
+        if (tt) { urls[TIKTOK] = cfg.tiktokUrl.trimEnd('/') + "/" + cfg.tiktokKey; wanted[TIKTOK] = true; connect(TIKTOK) }
+        return null
+    }
+
+    private fun connect(i: Int) {
+        val s = stream ?: return
+        try { s.startStream(MultiType.RTMP, i, urls[i]) } catch (e: Exception) { Log.e("SurfBot", "strim", e); toast("${names[i]}: ${e.message}") }
+    }
+
+    fun stopStreams() {
+        wanted.fill(false)
+        val s = stream ?: return
+        for (i in 0..1) try { s.stopStream(MultiType.RTMP, i) } catch (e: Exception) {}
+        main.postDelayed({ if (!wanted.any { it } && s.isStreaming) try { s.stopStream() } catch (e: Exception) {}; live.fill(false) }, 700)
+    }
+
+    private fun overlay(b: Bitmap, sx: Float, sy: Float, x: Float, y: Float) = ImageFilterRender().apply {
+        setImage(b); setScale(sx, sy); setPosition(x, y); renderMode = RenderMode.OUTPUT      // viewers only, the bot does not see it
+    }
+
+    private fun addLabel() {
+        val t = cfg.label; if (t.isEmpty()) return
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 26f; color = Color.WHITE }
+        val w = p.measureText(t) + 36; val h = 46f
+        val b = Bitmap.createBitmap(w.toInt(), h.toInt(), Bitmap.Config.ARGB_8888); val c = Canvas(b)
+        c.drawRoundRect(RectF(0f, 0f, w, h), 23f, 23f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(150, 10, 15, 25) })
+        c.drawText(t, 18f, 32f, p)
+        val sx = 100f * w / streamW; val sy = 100f * h / streamH
+        stream?.getGlInterface()?.addFilter(overlay(b, sx, sy, 50f - sx / 2, 97f - sy))
+    }
+
+    private var card: ImageFilterRender? = null
+
+    /** While an ad or an unknown screen is up, viewers see a card. */
+    private fun pauseCard(on: Boolean) {
+        val want = on && cfg.hideAds && (stream?.isStreaming == true || isRecording)
+        if (want == (card != null)) return
+        val gl = stream?.getGlInterface() ?: return
+        if (want) {
+            val b = Bitmap.createBitmap(640, 296, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(Color.rgb(16, 24, 32))
+            c.drawText("One moment…", 320f, 160f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 44f; textAlign = Paint.Align.CENTER })
+            card = overlay(b, 100f, 100f, 0f, 0f).also { gl.addFilter(it) }
+        } else { card?.let { gl.removeFilter(it) }; card = null }
+    }
+
+    // ---------- mp4 ----------
+
+    private var file: File? = null
+
+    fun startRecording() {
+        val s = stream ?: return; if (s.isRecording) return
+        val f = File(getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: filesDir, "nbplays_${System.currentTimeMillis()}.mp4"); file = f
+        try { s.startRecord(f.absolutePath) { }; toast("Video yozilyapti") } catch (e: Exception) { toast("Yozish xatosi: ${e.message}") }
+    }
+
+    fun stopRecording() {
+        val s = stream ?: return; if (!s.isRecording) return
+        s.stopRecord(); val f = file ?: return
+        main.postDelayed({ Thread { gallery(f) }.start() }, 800)
+    }
+
+    private fun gallery(f: File) {
+        if (Build.VERSION.SDK_INT < 29 || !f.exists()) return
+        try {
+            val v = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, f.name); put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/NBPlays")
             }
-            true
-        }
-        wm.addView(v, lp)
-        touchLayer = v
-        touchParams = lp
-        // Keep the floating button above the touch layer.
-        bubble?.let { b -> bubbleParams?.let { wm.removeView(b); wm.addView(b, it) } }
+            val u = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v) ?: return
+            contentResolver.openOutputStream(u)?.use { o -> f.inputStream().use { it.copyTo(o) } }
+            f.delete(); toast("Video Galereyaga saqlandi")
+        } catch (e: Exception) { toast("Saqlanmadi: ${e.message}") }
     }
-
-    private fun removeTouchLayer() {
-        touchLayer?.let { try { wm.removeView(it) } catch (e: Exception) {} }
-        touchLayer = null
-        touchParams = null
-    }
-
-    /** Save the swipe for training, then send a short, fast swipe in the same direction to the game. */
-    private fun userSwipe(x0: Float, y0: Float, dx: Float, dy: Float, snap: ByteArray?) {
-        val horizontal = abs(dx) > abs(dy)
-        val label = if (horizontal) {
-            if (dx < 0) Action.LEFT else Action.RIGHT
-        } else {
-            if (dy < 0) Action.JUMP else Action.ROLL
-        }
-        lastUserSwipe = SystemClock.uptimeMillis()
-        if (recPlaying) synchronized(recRecent) {
-            recNone.clear()  // the moments right before a swipe were not "do nothing"
-            snap?.let { recorder?.add(label, it) }
-            // The frames just before the finger moved show the same situation: more examples per swipe.
-            for (e in recRecent) if (e.s !== snap) recorder?.add(label, e.s)
-            recRecent.clear()
-        }
-        val len = screenW * 0.12f
-        val ex = if (horizontal) x0 + (if (dx < 0) -len else len) else x0
-        val ey = if (horizontal) y0 else y0 + (if (dy < 0) -len else len)
-        passThrough(Path().apply { moveTo(x0, y0); lineTo(ex, ey) }, 22L)
-    }
-
-    private fun passThrough(path: Path, dur: Long) {
-        val v = touchLayer ?: return
-        val lp = touchParams ?: return
-        lp.flags = lp.flags or FLAG_NOT_TOUCHABLE
-        wm.updateViewLayout(v, lp)
-        // One frame for the window manager to apply the flag, then inject.
-        main.postDelayed({
-            val restore = {
-                touchLayer?.let { tl -> lp.flags = lp.flags and FLAG_NOT_TOUCHABLE.inv(); wm.updateViewLayout(tl, lp) }
-                Unit
-            }
-            val g = GestureService.instance
-            if (g == null || !g.perform(path, dur) { main.post { restore() } }) restore()
-        }, 5)
-    }
-
-    // ---------- shutdown ----------
 
     override fun onDestroy() {
-        active = false
-        removeTouchLayer()
-        bubble?.let { try { wm.removeView(it) } catch (e: Exception) {} }
-        recorder?.close()
-        selfRec?.close()
-        streamWanted = false
+        active = false; ready = false; instance = null
+        wanted.fill(false)
+        try { unregisterReceiver(guard) } catch (e: Exception) {}
+        for (v in listOf(bubble, turner)) v?.let { try { wm.removeView(it) } catch (e: Exception) {} }
         stream?.let { s ->
             try {
-                if (s.isStreaming) s.stopStream()
-                if (s.isRecording) { s.stopRecord(); recordFile?.let { f -> Thread { saveToGallery(f) }.start() } }
-                if (s.isOnPreview) s.stopPreview()
+                for (i in 0..1) s.stopStream(MultiType.RTMP, i)
+                if (s.isRecording) { s.stopRecord(); file?.let { f -> Thread { gallery(f) }.start() } }
                 s.release()
-            } catch (e: Exception) {}
+            } catch (e: Exception) { Log.w("SurfBot", "stop", e) }
         }
-        stream = null
-        vd?.release()
-        reader?.close()
-        projection?.stop()
-        capThread?.quitSafely()
-        instance = null
+        thread?.quitSafely(); reader?.close(); projection?.stop()
+        val e = eye; Thread { Thread.sleep(300); e?.close() }.start()
         super.onDestroy()
     }
 }

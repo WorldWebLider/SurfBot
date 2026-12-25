@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="acc_desc">SurfBot o\'yinda swipe qilish va ovoz tugmasi orqali yoqib-o\'chirish uchun shu ruxsatdan foydalanadi.</string>
+    <string name="acc_desc">Bot o\'yinda barmoq harakatlarini qilish va ovoz tugmasi orqali yoqib-o\'chirish uchun shu ruxsatdan foydalanadi. Ekrandagi matnlarni, parollarni o\'qimaydi. O\'yin oldinda bo\'lmasa, hech narsaga tegmaydi.</string>
 </resources>

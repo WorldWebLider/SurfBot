@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape android:shape="rectangle"><corners android:radius="24dp"/><gradient android:startColor="#FF2A5BD7" android:endColor="#FF17A673" android:angle="45"/></shape></item>
+    <item android:drawable="@drawable/ic_bot" android:left="14dp" android:top="14dp" android:right="14dp" android:bottom="14dp"/>
+</layer-list>
