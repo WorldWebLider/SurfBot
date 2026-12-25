@@ -27,6 +27,8 @@ import android.media.Image
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.opengl.EGL14
+import android.opengl.EGLConfig
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
@@ -57,6 +59,7 @@ import com.pedro.encoder.input.sources.audio.NoAudioSource
 import com.pedro.encoder.input.sources.video.ScreenSource
 import com.pedro.library.multiple.MultiStream
 import com.pedro.library.multiple.MultiType
+import com.pedro.library.view.GlStreamInterface
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.abs
@@ -208,13 +211,34 @@ class BotService : Service() {
         viewW = w * viewH / h
         full = ByteArray(viewW * viewH * 4)
         eyeBuf = ByteBuffer.allocateDirect(Eye.W * viewH * 4).order(java.nio.ByteOrder.nativeOrder())
-        val r = ImageReader.newInstance(viewW, viewH, PixelFormat.RGBA_8888, 3)
-        r.setOnImageAvailableListener({ onImage(it) }, Handler(thread!!.looper))
-        reader = r
-        s.startPreview(r.surface, viewW, viewH)
+        startReader(s, glFormat())
         main.postDelayed(watch, 4000)
         addLabel()
     }
+
+    /** Small picture for the bot. Phones disagree whether it is RGBX or RGBA; if the first guess is wrong, onImage switches to the other one. */
+    private fun startReader(s: MultiStream, format: Int) {
+        val r = ImageReader.newInstance(viewW, viewH, format, 3)
+        r.setOnImageAvailableListener({ onImage(it) }, Handler(thread!!.looper))
+        val old = reader; reader = r; readerFormat = format
+        val gl = s.getGlInterface() as? GlStreamInterface
+        // stopPreview() would end the screen capture, and Android 14+ does not allow to start it a second time: only the picture target is replaced
+        if (s.isOnPreview && gl != null) { gl.deAttachPreview(); gl.attachPreview(r.surface); gl.setPreviewResolution(viewW, viewH) }
+        else s.startPreview(r.surface, viewW, viewH)
+        old?.close()
+    }
+
+    /** The picture type this phone's graphics chip will produce for the setup used by the stream library. */
+    private fun glFormat(): Int = try {
+        val d = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY); val v = IntArray(2); EGL14.eglInitialize(d, v, 0, v, 1)
+        val a = intArrayOf(EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT, 0x3142, 1, EGL14.EGL_NONE)
+        val c = arrayOfNulls<EGLConfig>(1); val n = IntArray(1); val id = IntArray(1)
+        EGL14.eglChooseConfig(d, a, 0, c, 0, 1, n, 0); EGL14.eglGetConfigAttrib(d, c[0], EGL14.EGL_NATIVE_VISUAL_ID, id, 0)
+        Log.i("SurfBot", "rasm turi: ${id[0]}")
+        if (id[0] == PixelFormat.RGBA_8888) PixelFormat.RGBA_8888 else PixelFormat.RGBX_8888
+    } catch (e: Exception) { PixelFormat.RGBX_8888 }
+    private var readerFormat = PixelFormat.RGBX_8888
+    private var switches = 0
 
     // Some phones leave a black strip beside the camera hole. The bot looks only at the part where the game is drawn.
     private var barL = 0
@@ -270,7 +294,14 @@ class BotService : Service() {
     @Volatile private var lastFrame = 0L
 
     private fun onImage(r: ImageReader) {
-        val img = try { r.acquireLatestImage() } catch (e: Exception) { null } ?: return
+        val img = try { r.acquireLatestImage() } catch (e: UnsupportedOperationException) {
+            if (r === reader && switches < 4) {
+                switches++; val f = if (readerFormat == PixelFormat.RGBX_8888) PixelFormat.RGBA_8888 else PixelFormat.RGBX_8888
+                Log.w("SurfBot", "rasm turi almashtirildi: $readerFormat -> $f (${e.message})"); reader = null
+                main.post { stream?.let { startReader(it, f) } }
+            }
+            null
+        } catch (e: Exception) { null } ?: return
         val now = System.nanoTime(); lastFrame = now
         if (frames++ % 600 == 0L) Log.i("SurfBot", "kadr $frames, faol $active, oldinda ${GestureService.instance?.front}")
         val t = if (now - img.timestamp in 0..300_000_000L) img.timestamp else now
@@ -395,7 +426,7 @@ class BotService : Service() {
             live[i] = false
             if (!wanted[i]) return
             toast("${names[i]}: uzildi, 5 soniyadan keyin qayta ulanadi")
-            main.post { try { stream?.stopStream(MultiType.RTMP, i) } catch (e: Exception) {} }
+            main.post { stopOne(i) }
             main.postDelayed({ if (wanted[i]) connect(i) }, 5000)
         }
         override fun onDisconnect() { live[i] = false }
@@ -411,6 +442,13 @@ class BotService : Service() {
         if (yt) { urls[YOUTUBE] = "rtmps://a.rtmps.youtube.com:443/live2/${cfg.youtubeKey}"; wanted[YOUTUBE] = true; connect(YOUTUBE) }
         if (tt) { urls[TIKTOK] = cfg.tiktokUrl.trimEnd('/') + "/" + cfg.tiktokKey; wanted[TIKTOK] = true; connect(TIKTOK) }
         return null
+    }
+
+    private fun stopOne(i: Int) {
+        val s = stream ?: return
+        try { s.stopStream(MultiType.RTMP, i) } catch (e: Exception) {}
+        // when the last output stops, the encoder must stop too, or the next connection is refused
+        if ((0..1).none { it != i && live[it] } && s.isStreaming) try { s.stopStream() } catch (e: Exception) {}
     }
 
     private fun connect(i: Int) {
