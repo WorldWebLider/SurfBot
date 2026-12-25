@@ -2,7 +2,7 @@
 # Emulatorda to'liq sinov: ilova ochiladi, ruxsatlar beriladi, bot soxta o'yinda ishlaydi.
 set -x
 mkdir -p natija; A="adb shell"; P=uz.nurbek.nbplays; K=uz.nurbek.surfbot
-$A wm size 1080x2340; $A wm density 450; $A settings put system screen_off_timeout 1800000
+$A wm size 1080x2340; $A wm density 450; $A settings put system screen_off_timeout 1800000; $A settings put global hide_error_dialogs 1; sleep 45; $A am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null; $A input keyevent KEYCODE_HOME; sleep 5
 adb install -r -g app/build/outputs/apk/sinov/release/app-sinov-release.apk || exit 1
 adb install -r soxta/build/outputs/apk/debug/soxta-debug.apk || exit 1
 $A appops set $P SYSTEM_ALERT_WINDOW allow; $A appops set $P PROJECT_MEDIA allow
